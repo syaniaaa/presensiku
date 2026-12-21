@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presensiku Admin</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+body{margin:0 auto;max-width:900px;padding:16px;background:#eef3f4;color:#12343b;font:15px/1.5 system-ui,sans-serif;color-scheme:light}
+section{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 8px}
+input,select,button{font:inherit;padding:8px;margin:3px;border:1px solid #c9d8da;border-radius:7px}
+button{background:#0b6e69;color:#fff;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+td{padding:5px;border-bottom:1px solid #c9d8da}
+#peta{height:320px}
+#foto{max-width:100%}
+#pesan{position:sticky;top:0;z-index:999;background:#f2b134;padding:8px}
+</style>
+</head>
+<body>
+<div id="pesan" role="status"></div>
+<h1>Presensiku Admin</h1>
+<p><a href="./">Halaman absen / login</a></p>
+<section>
+  <h2>Kehadiran per tanggal</h2>
+  <input id="tgl" type="date"><input id="saring" placeholder="Cari nama atau NIP"><button id="muat">Tampilkan</button>
+  <p id="jumlah"></p><table id="hadir"></table>
+  <p id="belum"></p><img id="foto" alt=""><div id="peta"></div>
+</section>
+<section>
+  <h2>Input Izin, Cuti, atau absen manual (tanggal di atas)</h2>
+  <select id="iNip"></select>
+  <select id="iStatus"><option>Izin</option><option>Cuti</option><option>WFO</option><option>WFH</option><option>WFA</option><option>Dinas Luar</option></select>
+  <input id="iAlasan" placeholder="Alasan (wajib)"><button id="simpan">Simpan</button>
+</section>
+<section>
+  <h2>Pegawai dan admin</h2>
+  <input id="pNip" placeholder="NIP"><input id="pNama" placeholder="Nama">
+  <select id="pRole"><option>user</option><option>admin</option></select>
+  <select id="pAktif"><option value="ya">Aktif</option><option value="tidak">Nonaktif</option></select>
+  <label><input id="pReset" type="checkbox">Reset password</label><button id="pSimpan">Simpan pegawai</button>
+  <table id="daftar"></table>
+</section>
+<section>
+  <h2>Rekap bulanan</h2>
+  <input id="bln" type="month"><button id="ekspor">Unduh CSV (Excel)</button>
+</section>
+<script>
+// GANTI dengan URL /exec yang sama seperti di index.html
+const API = 'TEMPEL_URL_EXEC_DI_SINI';
+const $ = id => document.getElementById(id);
+const STATUS = ['WFO','WFH','WFA','Dinas Luar','Izin','Cuti'];
+let data = {pegawai:[], absen:[]}, peta, lapis;
+const pesan = t => $('pesan').textContent = t;
+async function api(aksi, isi){
+  const r = await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain'},
+    body: JSON.stringify({aksi, token: sessionStorage.getItem('token'), ...isi})});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.pesan);
+  return j.data;
+}
+async function jalan(fn, el){
+  if (el) el.disabled = true; pesan('Memproses...');
+  try { pesan(''); await fn(); } catch(e){ pesan(e.message); }
+  if (el) el.disabled = false;
+}
+function baris(tabel, isi, klik){
+  const tr = $(tabel).insertRow();
+  isi.forEach(v => tr.insertCell().textContent = v);
+  if (klik) { tr.style.cursor = 'pointer'; tr.onclick = klik; }
+}
+async function muat(){
+  data = await api('admData', {periode: $('tgl').value});
+  const pilih = $('iNip').value;
+  $('iNip').replaceChildren(...data.pegawai.filter(p => p.aktif === 'ya').map(p => new Option(p.nama, p.nip)));
+  if (pilih) $('iNip').value = pilih;
+  tampil();
+}
+function tampil(){
+  const q = $('saring').value.toLowerCase(), cocok = r => (r.nama + r.nip).toLowerCase().includes(q);
+  $('jumlah').textContent = STATUS.map(s => s + ': ' + data.absen.filter(r => r.status === s).length).join(', ');
+  const sudah = new Set(data.absen.map(r => r.nip));
+  $('belum').textContent = 'Belum absen: ' + (data.pegawai.filter(p => p.aktif === 'ya' && p.nip !== 'admin' && !sudah.has(p.nip) && cocok(p))
+    .map(p => p.nama).join(', ') || 'tidak ada');
+  $('hadir').replaceChildren(); $('foto').removeAttribute('src'); lapis.clearLayers();
+  const titik = [];
+  data.absen.filter(cocok).forEach(r => {
+    baris('hadir', [r.nama, r.jam, r.status, r.catatan || r.alasan, r.luar_radius === 'ya' ? 'di luar radius' : '', r.foto_id ? 'Lihat foto' : ''],
+      r.foto_id ? () => jalan(async () => $('foto').src = await api('admFoto', {id: r.foto_id, tanggal: r.tanggal})) : null);
+    if (r.lat) {
+      const label = document.createElement('span'); label.textContent = r.nama + ' (' + r.status + ')';
+      titik.push([+r.lat, +r.lng]);
+      L.circleMarker([+r.lat, +r.lng], {radius:8, color: r.status === 'WFO' ? '#0b6e69' : '#c2410c'}).bindPopup(label).addTo(lapis);
+    }
+  });
+  if (titik.length) peta.fitBounds(titik, {maxZoom:16});
+  $('daftar').replaceChildren();
+  data.pegawai.forEach(p => baris('daftar', [p.nip, p.nama, p.role, p.aktif === 'ya' ? 'aktif' : 'nonaktif'], () => {
+    $('pNip').value = p.nip; $('pNama').value = p.nama; $('pRole').value = p.role; $('pAktif').value = p.aktif; $('pReset').checked = false;
+  }));
+}
+$('muat').onclick = e => jalan(muat, e.target);
+$('saring').oninput = tampil;
+$('simpan').onclick = e => jalan(async () => {
+  await api('admInput', {nip: $('iNip').value, tanggal: $('tgl').value, status: $('iStatus').value, alasan: $('iAlasan').value});
+  $('iAlasan').value = ''; await muat(); pesan('Data tersimpan.');
+}, e.target);
+$('pSimpan').onclick = e => jalan(async () => {
+  const h = await api('admPegawai', {nip: $('pNip').value, nama: $('pNama').value, role: $('pRole').value, aktif: $('pAktif').value, reset: $('pReset').checked});
+  $('pReset').checked = false; await muat();
+  pesan(h.pin ? 'Tersimpan. PIN awal: ' + h.pin + ' (catat sekarang)' : 'Tersimpan.');
+}, e.target);
+$('ekspor').onclick = e => jalan(async () => {
+  const d = await api('admData', {periode: $('bln').value});
+  const rows = [['NIP','Nama',...STATUS,'Di luar radius']].concat(d.pegawai.filter(p => p.nip !== 'admin').map(p => {
+    const a = d.absen.filter(r => r.nip === p.nip);
+    return [p.nip, p.nama, ...STATUS.map(s => a.filter(r => r.status === s).length), a.filter(r => r.luar_radius === 'ya').length];
+  }));
+  // NIP ditulis sebagai teks agar Excel tidak membulatkannya
+  const csv = rows.map((r, i) => r.map((v, k) => (i && !k ? '="' + v + '"' : '"' + String(v).replace(/"/g, '""') + '"')).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type:'text/csv'}));
+  a.download = 'rekap-' + $('bln').value + '.csv'; a.click();
+}, e.target);
+peta = L.map('peta').setView([-6.846757, 107.132464], 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap'}).addTo(peta);
+lapis = L.layerGroup().addTo(peta);
+$('tgl').value = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Jakarta'});
+$('bln').value = $('tgl').value.slice(0, 7);
+jalan(muat);
+</script>
+</body>
+</html>
