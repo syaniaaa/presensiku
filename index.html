@@ -68,7 +68,7 @@ td{padding:6px 2px;border-bottom:1px solid var(--garis);vertical-align:top}
 </main>
 <script>
 // GANTI dengan URL web app Apps Script Anda (berakhiran /exec)
-const API = 'https://script.google.com/macros/s/AKfycbxnaH0rSKc4GhIsOSYHKBgdEjhgiQQaAfP_fGX6mAFlxmgYABjwLxyXiLnr3vF22vpK/exec';
+const API = 'TEMPEL_URL_EXEC_DI_SINI';
 
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem('token'), nama = sessionStorage.getItem('nama') || '';
@@ -96,6 +96,11 @@ function tombol(id, fn){
 function matikanKamera(){ stream?.getTracks().forEach(t => t.stop()); stream = null; }
 function keluar(){ matikanKamera(); sessionStorage.clear(); token = null; $('hAbsen').hidden = true; layar('hMasuk'); }
 
+// Admin diarahkan ke halaman admin, pegawai ke halaman absen
+async function masuk(){
+  if (sessionStorage.getItem('role') === 'admin') location.href = 'admin.html';
+  else await muat();
+}
 async function muat(){
   const s = await api('status');
   selisih = new Date(s.waktuServer.replace(' ','T') + '+07:00') - Date.now();
@@ -133,12 +138,13 @@ tombol('bMasuk', async () => {
   const d = await api('login', {nip: $('nip').value.trim(), pin: $('pin').value});
   token = d.token; nama = d.nama; pinLama = $('pin').value; $('pin').value = '';
   sessionStorage.setItem('token', token); sessionStorage.setItem('nama', nama);
-  if (d.harusGanti) layar('hGanti'); else await muat();
+  sessionStorage.setItem('role', d.role);
+  if (d.harusGanti) layar('hGanti'); else await masuk();
 });
 tombol('bGanti', async () => {
   if ($('baru').value !== $('ulang').value) throw new Error('Password baru tidak sama.');
   await api('gantiPin', {lama: pinLama, baru: $('baru').value});
-  await muat();
+  await masuk();
 });
 tombol('bMulai', async () => {
   await muat(); // waktu server terbaru untuk watermark
