@@ -220,12 +220,16 @@ async function kecil(file){
   return c.toDataURL('image/jpeg', 0.6).split(',')[1];
 }
 function absensi(absen){
-  $('foto').removeAttribute('src');
-  tabel('hadir', ['Nama','Jam','Status','Catatan / alasan','Radius','Foto'], absen.map(r =>
-    [r.nama, r.jam, r.status, r.alasan || r.catatan, r.luar_radius === 'ya' ? 'di luar' : '',
-     r.foto_id ? tombol('Lihat', () => jalan(async () => { $('foto').src = await api('admFoto', {id: r.foto_id, tanggal: r.tanggal}); })) : '']));
-  document.querySelectorAll('[name=nip]').forEach(s => {
-    if (s.tagName !== 'SELECT') return;
+  tabel('hadir', ['Tanggal','Waktu','NIP','Nama','Status','Foto','Koreksi'], absen.map(r => [r.tanggal, r.jam, r.nip, r.nama, r.status,
+    r.foto_id ? tombol('Lihat', () => jalan(async () => { $('foto').src = await api('admFoto', {id: r.foto_id, tanggal: r.tanggal}); $('dFoto').showModal(); })) : '-',
+    tombol('Koreksi', () => { $('kJudul').textContent = 'Koreksi ' + r.nama + ' (' + r.tanggal + ')'; $('kStatus').value = r.status;
+      $('kAlasan').value = ''; $('dKor').dataset.nip = r.nip; $('dKor').dataset.tanggal = r.tanggal; $('dKor').showModal(); })]));
+  absen.forEach((r, i) => { // baris dikoreksi atau manual diberi warna, tanpa menambah kolom
+    if (r.sumber === 'pegawai') return;
+    const tr = $('hadir').rows[i + 1]; tr.style.background = '#fff4d6';
+    tr.title = (r.sumber === 'koreksi' ? 'Sudah dikoreksi' : 'Input manual') + (r.alasan ? ': ' + r.alasan : '');
+  });
+  document.querySelectorAll('select[name=nip]').forEach(s => {
     const lama = s.value;
     s.replaceChildren(...pegawai.filter(p => p.aktif === 'ya').map(p => new Option(p.nama, p.nip)));
     if (lama) s.value = lama;
