@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presensiku Admin</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f4;color:#12343b;font:14px/1.5 system-ui,sans-serif;color-scheme:light}
+nav{background:#12343b;padding:12px;display:flex;gap:6px;overflow-x:auto}
+nav b{color:#f2b134;font-size:1.2rem;padding:6px}
+nav button{background:none;text-align:left;white-space:nowrap}
+nav button.aktif{background:#0b6e69}
+main{padding:16px;min-width:0}
+@media(min-width:800px){body{display:flex;min-height:100vh}nav{flex-direction:column;width:210px;flex:none}main{flex:1}}
+input,select,button{font:inherit;padding:8px 10px;margin:3px;border:1px solid #c9d8da;border-radius:7px;background:#fff;color:#12343b}
+button{background:#0b6e69;color:#fff;border:0;cursor:pointer}
+.kartu{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;overflow-x:auto}
+.angka{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.angka div{background:#fff;border-radius:12px;padding:12px;border-top:4px solid #f2b134}
+.angka b{display:block;font-size:1.8rem}
+table{width:100%;border-collapse:collapse}
+td,th{padding:7px;border-bottom:1px solid #c9d8da;text-align:left}
+.batang{display:inline-block;height:10px;background:#0b6e69;border-radius:4px}
+#peta{height:320px}
+header{display:flex;justify-content:space-between;align-items:center;background:#fff;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+header b{font-size:1.3rem;display:block;line-height:1.2}header small{color:#5b747a}
+#siapa{background:#12343b;color:#f2b134;border-radius:20px;padding:4px 14px;font-weight:600}
+.av{width:36px;height:36px;border-radius:50%;object-fit:cover;vertical-align:middle}
+.abu{background:#5b747a}.bahaya{background:#b91c1c}
+dialog{border:0;border-radius:12px;padding:16px;max-width:340px;color:#12343b}dialog img{width:100%}
+.mode.aktif{background:#12343b}.mode{background:#0b6e69}
+.belum{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.org{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #c9d8da;border-left:4px solid #f2b134;border-radius:10px;background:#fffaf0}
+.org i{flex:none;width:36px;height:36px;border-radius:50%;background:#12343b;color:#f2b134;display:grid;place-items:center;font:700 .85rem system-ui}
+.org b{display:block;line-height:1.2}.org small{color:#5b747a}
+.tren{display:flex;align-items:flex-end;gap:3px;height:120px;overflow-x:auto;padding-top:8px}
+.tren div{flex:1 0 14px;text-align:center;font-size:.65rem}
+.tren span{display:block;background:#0b6e69;border-radius:3px 3px 0 0;min-height:2px}
+.leg{display:inline-flex;align-items:center;gap:4px;margin:0 10px 6px 0}.leg i{width:12px;height:12px;border-radius:50%}#foto{max-width:100%}
+#pesan{position:sticky;top:0;z-index:999;background:#f2b134;padding:8px}
+#pesan:empty,[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<nav hidden><b>Presensiku</b>
+  <button data-h="dash">Dashboard</button><button data-h="pegawai">Kelola Pegawai</button>
+  <button data-h="absensi">Kelola Absensi</button><button data-h="laporan">Laporan</button>
+  <button data-h="atur">Pengaturan</button><button id="keluar">Keluar</button>
+</nav>
+<main>
+<header><div><b>Presensiku</b><small id="jam"></small></div><span id="siapa"></span></header>
+<div id="pesan" role="status"></div>
+<div id="dash" class="halaman" hidden><h2>Dashboard</h2>
+  <div class="kartu"><button class="mode aktif" data-m="hari">Harian</button><button class="mode" data-m="bulan">Bulanan</button>
+    <input id="dTgl" type="date"><input id="dBln" type="month" hidden></div>
+  <div id="angka" class="angka"></div>
+  <div class="kartu"><h3>Status kehadiran</h3><table id="grafik"></table></div>
+  <div class="kartu" id="kTren" hidden><h3>Jumlah absen per tanggal</h3><div id="tren" class="tren"></div></div>
+  <div class="kartu"><h3 id="jBelum">Belum absen</h3><div id="belum" class="belum"></div></div>
+  <div class="kartu" id="kPeta"><h3>Lokasi saat absen</h3><div id="legenda"></div><div id="peta"></div>
+    <small>Titik menunjukkan lokasi GPS saat pegawai menekan absen, bukan posisi real-time.</small></div></div>
+
+<div id="pegawai" class="halaman" hidden><h2>Kelola Pegawai</h2>
+  <form class="kartu" data-aksi="admPegawai"><h3 id="jPeg">Tambah pegawai</h3>
+    <input name="nip" placeholder="NIP" required><input name="nama" placeholder="Nama" required>
+    <select name="role"><option>user</option><option>admin</option></select>
+    <label>Foto profil <input id="pFoto" type="file" accept="image/*"></label><img id="pPrev" class="av" alt="" hidden>
+    <button>Simpan</button><button type="button" id="pBatal" class="abu" hidden>Batal edit</button></form>
+  <div class="kartu"><b>Impor dari Excel atau CSV</b> (kolom 1 NIP, kolom 2 Nama; baris judul boleh ada)<br>
+    <input id="berkas" type="file" accept=".xlsx,.xls,.csv"><button id="impor">Impor</button></div>
+  <div class="kartu"><input id="cari" placeholder="Cari nama atau NIP"><table id="daftar"></table></div></div>
+
+<div id="absensi" class="halaman" hidden><h2>Kelola Absensi</h2>
+  <form class="kartu" data-aksi="admInput"><h3>Input manual</h3><label>Tanggal <input id="tgl" type="date"></label></form>
+  <div class="kartu"><table id="hadir"></table></div>
+  <dialog id="dKor"><h3 id="kJudul"></h3><select id="kStatus"></select><input id="kAlasan" placeholder="Alasan koreksi (wajib)">
+    <div><button type="button" id="kSimpan">Simpan</button><button type="button" id="kBatal" class="abu">Batal</button></div></dialog>
+  <dialog id="dFoto"><img id="foto" alt="Foto absen"><button type="button" id="fTutup">Tutup</button></dialog></div>
+
+<div id="laporan" class="halaman" hidden><h2>Laporan bulanan</h2>
+  <div class="kartu"><input id="bln" type="month"><button id="ekspor">Unduh CSV (Excel)</button><table id="rekap"></table></div></div>
+
+<div id="atur" class="halaman" hidden><h2>Pengaturan</h2>
+  <form class="kartu" data-aksi="admAtur" data-jenis="jam"><h3>Jam absen</h3><input name="buka" type="time" value="13:00"><input name="tutup" type="time" value="14:00"><button>Simpan</button></form>
+  <form class="kartu" data-aksi="admAtur" data-jenis="darurat"><h3>Buka darurat (tanggal kosong = mati)</h3><input name="tanggal" type="date"><input name="buka" type="time"><input name="tutup" type="time"><button>Simpan</button></form>
+  <form class="kartu" data-aksi="admAtur" data-jenis="kantor"><h3>Kantor</h3><input name="id" value="K1"><input name="nama" value="Kantor Utama"><input name="lat" value="-6.846756804397116"><input name="lng" value="107.13246441880914"><input name="radius" type="number" value="150"><select name="kantorAktif"><option value="ya">Aktif</option><option value="tidak">Nonaktif</option></select><button>Simpan</button></form>
+  <form class="kartu" data-aksi="admAtur" data-jenis="libur"><h3>Hari libur</h3><input name="tanggal" type="date"><input name="ket" placeholder="Keterangan"><select name="tipe"><option value="libur">Tambah libur</option><option value="kerja">Jadikan hari kerja</option><option value="hapus">Hapus</option></select><button>Simpan</button></form></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const STATUS = ['WFO','WFH','WFA','Dinas Luar','Izin','Cuti'];
+const hariIni = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Jakarta'});
+let selisih = 0, waktuOk = false, editNip = '', fotoBaru = '', URL_API, peta, lapis, pegawai = [], modeDash = 'hari';
+const WARNA = {WFO:'#0b6e69', WFH:'#2563eb', WFA:'#c2410c', 'Dinas Luar':'#7c3aed', Izin:'#ca8a04', Cuti:'#64748b'};
+const pesan = t => $('pesan').textContent = t;
+async function api(aksi, isi){
+  // URL /exec diambil dari index.html, jadi tidak perlu diisi lagi
+  URL_API ||= (await (await fetch('index.html')).text()).match(/const API = '([^']+)'/)[1];
+  const r = await fetch(URL_API, {method:'POST', headers:{'Content-Type':'text/plain'},
+    body: JSON.stringify({aksi, token: sessionStorage.getItem('token'), ...isi})});
+  const j = await r.json();
+  if (j.kode === 'SESI') tampilLogin();
+  if (!j.ok) throw new Error(j.pesan);
+  return j.data;
+}
+async function jalan(fn){
+  pesan('Memproses...');
+  try { pesan(await fn() || ''); } catch(e){ pesan(e.message); }
+}
+function tabel(id, judul, rows){
+  $(id).replaceChildren();
+  [judul, ...rows].forEach((r, i) => {
+    const tr = $(id).insertRow();
+    r.forEach(v => { const c = document.createElement(i ? 'td' : 'th'); c.append(v ?? ''); tr.append(c); });
+  });
+}
+function tombol(teks, klik){
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = teks; b.onclick = klik; return b;
+}
+function tampilLogin(){
+  sessionStorage.clear(); location.replace('index.html');
+}
+async function buka(h){
+  document.querySelector('nav').hidden = false;
+  document.querySelectorAll('.halaman').forEach(x => x.hidden = x.id !== h);
+  document.querySelectorAll('nav [data-h]').forEach(x => x.classList.toggle('aktif', x.dataset.h === h));
+  const periode = h === 'laporan' ? $('bln').value : h === 'absensi' ? $('tgl').value : modeDash === 'bulan' ? $('dBln').value : $('dTgl').value;
+  const d = await api('admData', {periode, profil: h === 'pegawai'});
+  pegawai = d.pegawai;
+  const wajib = pegawai.filter(p => p.aktif === 'ya' && p.nip !== 'admin');
+  if (h === 'dash') dashboard(wajib, d.absen);
+  if (h === 'pegawai') daftar();
+  if (h === 'absensi') absensi(d.absen);
+  if (h === 'laporan') tabel('rekap', ['NIP','Nama',...STATUS,'Luar radius'], rekap(d.absen));
+}
+function dashboard(wajib, absen){
+  const bulan = modeDash === 'bulan', sudah = new Set(absen.map(r => r.nip));
+  const belum = wajib.filter(p => !sudah.has(p.nip)), luar = absen.filter(r => r.luar_radius === 'ya').length;
+  const hariAda = new Set(absen.map(r => r.tanggal)).size;
+  const kartu = bulan
+    ? [['Pegawai aktif', wajib.length], ['Total absen tercatat', absen.length], ['Rata-rata per hari', hariAda ? Math.round(absen.length / hariAda) : 0], ['Luar radius', luar]]
+    : [['Pegawai aktif', wajib.length], ['Sudah tercatat', wajib.length - belum.length], ['Belum absen', belum.length], ['Luar radius', luar]];
+  $('angka').replaceChildren(...kartu.map(([t, n]) => {
+    const d = document.createElement('div'), b = document.createElement('b'); b.textContent = n; d.append(t, b); return d;
+  }));
+  const maks = Math.max(absen.length, 1);
+  tabel('grafik', ['Status','Jumlah',''], STATUS.map(s => {
+    const n = absen.filter(r => r.status === s).length, i = document.createElement('span');
+    i.className = 'batang'; i.style.width = n / (bulan ? maks : Math.max(wajib.length, 1)) * 200 + 'px'; i.style.background = WARNA[s];
+    return [s, n, i];
+  }));
+  $('kTren').hidden = !bulan;
+  if (bulan) {
+    const per = {}; absen.forEach(r => per[r.tanggal] = (per[r.tanggal] || 0) + 1);
+    const tgl = Object.keys(per).sort(), tinggi = Math.max(...Object.values(per), 1);
+    $('tren').replaceChildren(...tgl.map(t => {
+      const d = document.createElement('div'), b = document.createElement('span');
+      b.style.height = per[t] / tinggi * 90 + 'px'; d.title = t + ': ' + per[t] + ' absen';
+      d.append(String(per[t]), b, t.slice(8)); return d;
+    }));
+    if (!tgl.length) $('tren').textContent = 'Belum ada data.';
+  }
+  $('jBelum').textContent = bulan ? 'Belum ada data sama sekali bulan ini (' + belum.length + ')' : 'Belum absen (' + belum.length + ')';
+  $('belum').replaceChildren(...(belum.length ? belum.map(p => {
+    const o = document.createElement('div'), i = document.createElement('i'), t = document.createElement('div');
+    const b = document.createElement('b'), n = document.createElement('small');
+    o.className = 'org'; i.textContent = p.nama.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+    b.textContent = p.nama; n.textContent = p.nip; t.append(b, n); o.append(i, t); return o;
+  }) : [Object.assign(document.createElement('p'), {textContent: 'Semua pegawai sudah tercatat.'})]));
+  $('kPeta').hidden = bulan;
+  if (bulan) return;
+  if (!peta) {
+    peta = L.map('peta').setView([-6.846757, 107.132464], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap'}).addTo(peta);
+    lapis = L.layerGroup().addTo(peta);
+  }
+  peta.invalidateSize(); lapis.clearLayers();
+  const titik = absen.filter(r => r.lat);
+  $('legenda').replaceChildren(...STATUS.filter(s => titik.some(r => r.status === s)).map(s => {
+    const l = document.createElement('span'), i = document.createElement('i');
+    l.className = 'leg'; i.style.background = WARNA[s]; l.append(i, s); return l;
+  }));
+  titik.forEach(r => {
+    const s = document.createElement('span'); s.textContent = r.nama + ' - ' + r.status + ' (' + r.jam + ')';
+    L.circleMarker([+r.lat, +r.lng], {radius:9, color:'#fff', weight:2, fillColor: WARNA[r.status], fillOpacity:1}).bindPopup(s).addTo(lapis);
+  });
+  if (titik.length) peta.fitBounds(titik.map(r => [+r.lat, +r.lng]), {maxZoom:16, padding:[30,30]});
+}
+function daftar(){
+  const q = $('cari').value.toLowerCase();
+  const ubah = (p, extra, tanya) => () => { if (tanya && !confirm(tanya)) return; jalan(async () => {
+    const h = await api('admPegawai', {nip: p.nip, nama: p.nama, role: p.role, aktif: p.aktif, ...extra});
+    await buka('pegawai'); return h.pin ? 'Password direset menjadi ' + h.pin : 'Tersimpan.'; }); };
+  tabel('daftar', ['No','NIP','Nama','Role','Status','Foto profil','Aksi'], pegawai.filter(p => (p.nip + p.nama).toLowerCase().includes(q)).map((p, i) => {
+    const foto = document.createElement('span');
+    if (p.foto) foto.append(Object.assign(new Image(), {src: 'data:image/jpeg;base64,' + p.foto, className: 'av', alt: p.nama}));
+    const aksi = document.createElement('span');
+    aksi.append(tombol('Edit', () => { editNip = p.nip; const f = document.querySelector('[data-aksi=admPegawai]');
+        f.elements.nip.value = p.nip; f.elements.nip.readOnly = true; f.elements.nama.value = p.nama; f.elements.role.value = p.role;
+        $('jPeg').textContent = 'Edit pegawai'; $('pBatal').hidden = false; f.scrollIntoView(); }),
+      tombol('Reset password', ubah(p, {reset: true}, 'Reset password ' + p.nama + ' menjadi 12345?')),
+      tombol(p.aktif === 'ya' ? 'Nonaktifkan' : 'Aktifkan', ubah(p, {aktif: p.aktif === 'ya' ? 'tidak' : 'ya'}, (p.aktif === 'ya' ? 'Nonaktifkan ' : 'Aktifkan ') + p.nama + '?')),
+      Object.assign(tombol('Hapus', () => { if (confirm('Hapus ' + p.nama + ' secara permanen?')) jalan(async () => { await api('admHapus', {nip: p.nip}); await buka('pegawai'); return 'Pegawai dihapus.'; }); }), {className: 'bahaya'}));
+    return [i + 1, p.nip, p.nama, p.role, p.aktif === 'ya' ? 'Aktif' : 'Nonaktif', foto, aksi];
+  }));
+}
+function batalEdit(){
+  const f = document.querySelector('[data-aksi=admPegawai]');
+  editNip = ''; fotoBaru = ''; f.elements.nip.readOnly = false; $('pPrev').hidden = true;
+  $('jPeg').textContent = 'Tambah pegawai'; $('pBatal').hidden = true; f.reset();
+}
+async function kecil(file){
+  const bm = await createImageBitmap(file), c = document.createElement('canvas'), sisi = Math.min(bm.width, bm.height);
+  c.width = c.height = 128;
+  c.getContext('2d').drawImage(bm, (bm.width - sisi) / 2, (bm.height - sisi) / 2, sisi, sisi, 0, 0, 128, 128);
+  return c.toDataURL('image/jpeg', 0.6).split(',')[1];
+}
+function absensi(absen){
+  tabel('hadir', ['Tanggal','Waktu','NIP','Nama','Status','Foto','Koreksi'], absen.map(r => [r.tanggal, r.jam, r.nip, r.nama, r.status,
+    r.foto_id ? tombol('Lihat', () => jalan(async () => { $('foto').src = await api('admFoto', {id: r.foto_id, tanggal: r.tanggal}); $('dFoto').showModal(); })) : '-',
+    tombol('Koreksi', () => { $('kJudul').textContent = 'Koreksi ' + r.nama + ' (' + r.tanggal + ')'; $('kStatus').value = r.status;
+      $('kAlasan').value = ''; $('dKor').dataset.nip = r.nip; $('dKor').dataset.tanggal = r.tanggal; $('dKor').showModal(); })]));
+  absen.forEach((r, i) => { // baris dikoreksi atau manual diberi warna, tanpa menambah kolom
+    if (r.sumber === 'pegawai') return;
+    const tr = $('hadir').rows[i + 1]; tr.style.background = '#fff4d6';
+    tr.title = (r.sumber === 'koreksi' ? 'Sudah dikoreksi' : 'Input manual') + (r.alasan ? ': ' + r.alasan : '');
+  });
+  document.querySelectorAll('select[name=nip]').forEach(s => {
+    const lama = s.value;
+    s.replaceChildren(...pegawai.filter(p => p.aktif === 'ya').map(p => new Option(p.nama, p.nip)));
+    if (lama) s.value = lama;
+  });
+}
+function rekap(absen){
+  return pegawai.filter(p => p.nip !== 'admin').map(p => {
+    const a = absen.filter(r => r.nip === p.nip);
+    return [p.nip, p.nama, ...STATUS.map(s => a.filter(r => r.status === s).length), a.filter(r => r.luar_radius === 'ya').length];
+  });
+}
+function unduh(nama, rows){
+  const csv = rows.map(r => r.map(v => /^\d{8,}$/.test(v) ? '="' + v + '"' : '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], {type:'text/csv'})); a.download = nama; a.click();
+}
+document.querySelector('[data-aksi=admInput]').insertAdjacentHTML('beforeend',
+  '<select name="nip"></select><select name="status">' + STATUS.map(x => '<option' + (x === 'Izin' ? ' selected' : '') + '>' + x + '</option>').join('') +
+  '</select><input name="alasan" placeholder="Alasan (opsional)"><button>Simpan</button>');
+$('kStatus').replaceChildren(...STATUS.map(x => new Option(x)));
+$('kBatal').onclick = () => $('dKor').close();
+$('fTutup').onclick = () => $('dFoto').close();
+$('kSimpan').onclick = () => jalan(async () => {
+  const k = $('dKor');
+  await api('admKoreksi', {nip: k.dataset.nip, tanggal: k.dataset.tanggal, status: $('kStatus').value, alasan: $('kAlasan').value.trim()});
+  k.close(); await buka('absensi'); return 'Koreksi tersimpan.';
+});
+$('pFoto').onchange = () => jalan(async () => {
+  const f = $('pFoto').files[0]; if (!f) return;
+  fotoBaru = await kecil(f); $('pPrev').src = 'data:image/jpeg;base64,' + fotoBaru; $('pPrev').hidden = false;
+});
+$('pBatal').onclick = batalEdit;
+document.querySelectorAll('form[data-aksi]').forEach(f => f.onsubmit = e => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true;
+  jalan(async () => {
+    const isi = {...f.dataset};
+    [...f.elements].filter(i => i.name).forEach(i => isi[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim());
+    if (f.dataset.aksi === 'admInput') isi.tanggal = $('tgl').value;
+    if (f.dataset.aksi === 'admPegawai') {
+      if (!editNip && pegawai.some(p => p.nip === isi.nip)) throw new Error('NIP sudah ada. Gunakan tombol Edit.');
+      isi.foto = fotoBaru;
+    }
+    const h = await api(f.dataset.aksi, isi);
+    const halaman = f.closest('.halaman').id;
+    if (halaman !== 'atur') { f.reset(); if (halaman === 'pegawai') batalEdit(); await buka(halaman); }
+    return h.pin ? 'Tersimpan. Password awal: ' + h.pin : 'Tersimpan.';
+  }).finally(() => b.disabled = false);
+});
+$('impor').onclick = () => jalan(async () => {
+  const f = $('berkas').files[0];
+  if (!f) return 'Pilih file Excel atau CSV dulu.';
+  const buf = await f.arrayBuffer();
+  let baris = /\.csv$/i.test(f.name)
+    ? new TextDecoder().decode(buf).replace(/^\ufeff/, '').split(/\r?\n/).filter(x => x.trim()).map(x => x.split(/[;,\t]/).map(v => v.replace(/^="|^"|"$/g, '')))
+    : XLSX.utils.sheet_to_json((w => w.Sheets[w.SheetNames[0]])(XLSX.read(buf, {type: 'array'})), {header: 1, raw: false, defval: ''});
+  baris = baris.map(r => [String(r[0] || '').trim(), String(r[1] || '').trim()]).filter((r, i) => i || /^\d/.test(r[0]));
+  const h = await api('admImpor', {baris});
+  await buka('pegawai');
+  return h.hasil.length + ' pegawai ditambahkan (password awal 12345). Dilewati: ' + (h.lewati.join(', ') || 'tidak ada');
+});
+document.querySelectorAll('nav [data-h]').forEach(b => b.onclick = () => jalan(() => buka(b.dataset.h)));
+$('keluar').onclick = () => { api('logout').catch(() => {}).finally(tampilLogin); };
+$('cari').oninput = daftar;
+$('tgl').value = hariIni; $('bln').value = hariIni.slice(0, 7);
+$('tgl').onchange = () => jalan(() => buka('absensi'));
+$('bln').onchange = () => jalan(() => buka('laporan'));
+$('ekspor').onclick = () => unduh('rekap-' + $('bln').value + '.csv', [...$('rekap').rows].map(r => [...r.cells].map(c => c.textContent)));
+$('dTgl').value = hariIni; $('dBln').value = hariIni.slice(0, 7);
+document.querySelectorAll('.mode').forEach(b => b.onclick = () => {
+  modeDash = b.dataset.m;
+  document.querySelectorAll('.mode').forEach(x => x.classList.toggle('aktif', x === b));
+  $('dTgl').hidden = modeDash === 'bulan'; $('dBln').hidden = modeDash !== 'bulan';
+  jalan(() => buka('dash'));
+});
+$('dTgl').onchange = $('dBln').onchange = () => jalan(() => buka('dash'));
+async function sinkron(){
+  try {
+    URL_API ||= (await (await fetch('index.html')).text()).match(/const API = '([^']+)'/)[1];
+    const j = await (await fetch(URL_API)).json();
+    selisih = new Date(j.waktu.replace(' ', 'T') + '+07:00') - Date.now(); waktuOk = true;
+  } catch(e) { $('jam').textContent = 'Waktu server tidak terbaca'; }
+}
+setInterval(() => { if (waktuOk) $('jam').textContent = new Date(Date.now() + selisih).toLocaleString('id-ID',
+  {timeZone:'Asia/Jakarta', weekday:'long', day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false}) + ' WIB'; }, 1000);
+$('siapa').textContent = sessionStorage.getItem('nama') || 'Admin';
+sinkron(); setInterval(sinkron, 600000);
+if (sessionStorage.getItem('token')) jalan(() => buka('dash')); else tampilLogin();
+</script>
+</body>
+</html>
