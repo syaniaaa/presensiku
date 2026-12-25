@@ -64,8 +64,8 @@ dialog{border:0;border-radius:12px;max-width:360px;padding:16px}dialog img{width
 <dialog id="dFoto"><img id="foto" alt="Foto absen"><button id="fTutup" class="abu">Tutup</button></dialog>
 </main>
 <script>
-// GANTI dengan URL web app Apps Script Anda (berakhiran /exec)
-const API = 'TEMPEL_URL_EXEC_DI_SINI';
+
+const API = 'https://script.google.com/macros/s/AKfycbxnaH0rSKc4GhIsOSYHKBgdEjhgiQQaAfP_fGX6mAFlxmgYABjwLxyXiLnr3vF22vpK/exec';
 
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem('token'), nama = sessionStorage.getItem('nama') || '', role = sessionStorage.getItem('role') || '';
