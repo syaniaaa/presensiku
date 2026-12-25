@@ -24,7 +24,16 @@ button{background:#0b6e69;color:#fff;border:0;cursor:pointer}
 table{width:100%;border-collapse:collapse}
 td,th{padding:7px;border-bottom:1px solid #c9d8da;text-align:left}
 .batang{display:inline-block;height:10px;background:#0b6e69;border-radius:4px}
-#peta{height:320px}#foto{max-width:100%}
+#peta{height:320px}
+.mode.aktif{background:#12343b}.mode{background:#0b6e69}
+.belum{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.org{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #c9d8da;border-left:4px solid #f2b134;border-radius:10px;background:#fffaf0}
+.org i{flex:none;width:36px;height:36px;border-radius:50%;background:#12343b;color:#f2b134;display:grid;place-items:center;font:700 .85rem system-ui}
+.org b{display:block;line-height:1.2}.org small{color:#5b747a}
+.tren{display:flex;align-items:flex-end;gap:3px;height:120px;overflow-x:auto;padding-top:8px}
+.tren div{flex:1 0 14px;text-align:center;font-size:.65rem}
+.tren span{display:block;background:#0b6e69;border-radius:3px 3px 0 0;min-height:2px}
+.leg{display:inline-flex;align-items:center;gap:4px;margin:0 10px 6px 0}.leg i{width:12px;height:12px;border-radius:50%}#foto{max-width:100%}
 #pesan{position:sticky;top:0;z-index:999;background:#f2b134;padding:8px}
 #pesan:empty,[hidden]{display:none!important}
 </style>
@@ -37,11 +46,15 @@ td,th{padding:7px;border-bottom:1px solid #c9d8da;text-align:left}
 </nav>
 <main>
 <div id="pesan" role="status"></div>
-<div id="dash" class="halaman" hidden><h2>Dashboard hari ini</h2>
+<div id="dash" class="halaman" hidden><h2>Dashboard</h2>
+  <div class="kartu"><button class="mode aktif" data-m="hari">Harian</button><button class="mode" data-m="bulan">Bulanan</button>
+    <input id="dTgl" type="date"><input id="dBln" type="month" hidden></div>
   <div id="angka" class="angka"></div>
   <div class="kartu"><h3>Status kehadiran</h3><table id="grafik"></table></div>
-  <div class="kartu"><h3>Belum absen</h3><p id="belum"></p></div>
-  <div class="kartu"><h3>Peta absen</h3><div id="peta"></div></div></div>
+  <div class="kartu" id="kTren" hidden><h3>Jumlah absen per tanggal</h3><div id="tren" class="tren"></div></div>
+  <div class="kartu"><h3 id="jBelum">Belum absen</h3><div id="belum" class="belum"></div></div>
+  <div class="kartu" id="kPeta"><h3>Lokasi saat absen</h3><div id="legenda"></div><div id="peta"></div>
+    <small>Titik menunjukkan lokasi GPS saat pegawai menekan absen, bukan posisi real-time.</small></div></div>
 
 <div id="pegawai" class="halaman" hidden><h2>Kelola Pegawai</h2>
   <form class="kartu" data-aksi="admPegawai"><h3>Input / ubah pegawai</h3>
@@ -70,10 +83,11 @@ td,th{padding:7px;border-bottom:1px solid #c9d8da;text-align:left}
 const $ = id => document.getElementById(id);
 const STATUS = ['WFO','WFH','WFA','Dinas Luar','Izin','Cuti'];
 const hariIni = new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Jakarta'});
-let URL_API, peta, lapis, pegawai = [];
+let URL_API, peta, lapis, pegawai = [], modeDash = 'hari';
+const WARNA = {WFO:'#0b6e69', WFH:'#2563eb', WFA:'#c2410c', 'Dinas Luar':'#7c3aed', Izin:'#ca8a04', Cuti:'#64748b'};
 const pesan = t => $('pesan').textContent = t;
 async function api(aksi, isi){
-  // URL /exec diambil dari index.html, jadi tidak perlu diisi lagi
+ 
   URL_API ||= (await (await fetch('index.html')).text()).match(/const API = '([^']+)'/)[1];
   const r = await fetch(URL_API, {method:'POST', headers:{'Content-Type':'text/plain'},
     body: JSON.stringify({aksi, token: sessionStorage.getItem('token'), ...isi})});
@@ -103,7 +117,7 @@ async function buka(h){
   document.querySelector('nav').hidden = false;
   document.querySelectorAll('.halaman').forEach(x => x.hidden = x.id !== h);
   document.querySelectorAll('nav [data-h]').forEach(x => x.classList.toggle('aktif', x.dataset.h === h));
-  const periode = h === 'laporan' ? $('bln').value : h === 'absensi' ? $('tgl').value : hariIni;
+  const periode = h === 'laporan' ? $('bln').value : h === 'absensi' ? $('tgl').value : modeDash === 'bulan' ? $('dBln').value : $('dTgl').value;
   const d = await api('admData', {periode});
   pegawai = d.pegawai;
   const wajib = pegawai.filter(p => p.aktif === 'ya' && p.nip !== 'admin');
@@ -113,27 +127,57 @@ async function buka(h){
   if (h === 'laporan') tabel('rekap', ['NIP','Nama',...STATUS,'Luar radius'], rekap(d.absen));
 }
 function dashboard(wajib, absen){
-  const sudah = new Set(absen.map(r => r.nip)), belum = wajib.filter(p => !sudah.has(p.nip));
-  $('angka').replaceChildren(...[['Pegawai aktif', wajib.length], ['Sudah tercatat', wajib.length - belum.length],
-    ['Belum absen', belum.length], ['Luar radius', absen.filter(r => r.luar_radius === 'ya').length]].map(([t, n]) => {
+  const bulan = modeDash === 'bulan', sudah = new Set(absen.map(r => r.nip));
+  const belum = wajib.filter(p => !sudah.has(p.nip)), luar = absen.filter(r => r.luar_radius === 'ya').length;
+  const hariAda = new Set(absen.map(r => r.tanggal)).size;
+  const kartu = bulan
+    ? [['Pegawai aktif', wajib.length], ['Total absen tercatat', absen.length], ['Rata-rata per hari', hariAda ? Math.round(absen.length / hariAda) : 0], ['Luar radius', luar]]
+    : [['Pegawai aktif', wajib.length], ['Sudah tercatat', wajib.length - belum.length], ['Belum absen', belum.length], ['Luar radius', luar]];
+  $('angka').replaceChildren(...kartu.map(([t, n]) => {
     const d = document.createElement('div'), b = document.createElement('b'); b.textContent = n; d.append(t, b); return d;
   }));
+  const maks = Math.max(absen.length, 1);
   tabel('grafik', ['Status','Jumlah',''], STATUS.map(s => {
     const n = absen.filter(r => r.status === s).length, i = document.createElement('span');
-    i.className = 'batang'; i.style.width = n / Math.max(wajib.length, 1) * 200 + 'px';
+    i.className = 'batang'; i.style.width = n / (bulan ? maks : Math.max(wajib.length, 1)) * 200 + 'px'; i.style.background = WARNA[s];
     return [s, n, i];
   }));
-  $('belum').textContent = belum.map(p => p.nama).join(', ') || 'Tidak ada';
+  $('kTren').hidden = !bulan;
+  if (bulan) {
+    const per = {}; absen.forEach(r => per[r.tanggal] = (per[r.tanggal] || 0) + 1);
+    const tgl = Object.keys(per).sort(), tinggi = Math.max(...Object.values(per), 1);
+    $('tren').replaceChildren(...tgl.map(t => {
+      const d = document.createElement('div'), b = document.createElement('span');
+      b.style.height = per[t] / tinggi * 90 + 'px'; d.title = t + ': ' + per[t] + ' absen';
+      d.append(String(per[t]), b, t.slice(8)); return d;
+    }));
+    if (!tgl.length) $('tren').textContent = 'Belum ada data.';
+  }
+  $('jBelum').textContent = bulan ? 'Belum ada data sama sekali bulan ini (' + belum.length + ')' : 'Belum absen (' + belum.length + ')';
+  $('belum').replaceChildren(...(belum.length ? belum.map(p => {
+    const o = document.createElement('div'), i = document.createElement('i'), t = document.createElement('div');
+    const b = document.createElement('b'), n = document.createElement('small');
+    o.className = 'org'; i.textContent = p.nama.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+    b.textContent = p.nama; n.textContent = p.nip; t.append(b, n); o.append(i, t); return o;
+  }) : [Object.assign(document.createElement('p'), {textContent: 'Semua pegawai sudah tercatat.'})]));
+  $('kPeta').hidden = bulan;
+  if (bulan) return;
   if (!peta) {
     peta = L.map('peta').setView([-6.846757, 107.132464], 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap'}).addTo(peta);
     lapis = L.layerGroup().addTo(peta);
   }
   peta.invalidateSize(); lapis.clearLayers();
-  absen.filter(r => r.lat).forEach(r => {
-    const s = document.createElement('span'); s.textContent = r.nama + ' (' + r.status + ')';
-    L.circleMarker([+r.lat, +r.lng], {radius:8}).bindPopup(s).addTo(lapis);
+  const titik = absen.filter(r => r.lat);
+  $('legenda').replaceChildren(...STATUS.filter(s => titik.some(r => r.status === s)).map(s => {
+    const l = document.createElement('span'), i = document.createElement('i');
+    l.className = 'leg'; i.style.background = WARNA[s]; l.append(i, s); return l;
+  }));
+  titik.forEach(r => {
+    const s = document.createElement('span'); s.textContent = r.nama + ' - ' + r.status + ' (' + r.jam + ')';
+    L.circleMarker([+r.lat, +r.lng], {radius:9, color:'#fff', weight:2, fillColor: WARNA[r.status], fillOpacity:1}).bindPopup(s).addTo(lapis);
   });
+  if (titik.length) peta.fitBounds(titik.map(r => [+r.lat, +r.lng]), {maxZoom:16, padding:[30,30]});
 }
 function daftar(){
   const q = $('cari').value.toLowerCase();
@@ -199,6 +243,14 @@ $('tgl').value = hariIni; $('bln').value = hariIni.slice(0, 7);
 $('tgl').onchange = () => jalan(() => buka('absensi'));
 $('bln').onchange = () => jalan(() => buka('laporan'));
 $('ekspor').onclick = () => unduh('rekap-' + $('bln').value + '.csv', [...$('rekap').rows].map(r => [...r.cells].map(c => c.textContent)));
+$('dTgl').value = hariIni; $('dBln').value = hariIni.slice(0, 7);
+document.querySelectorAll('.mode').forEach(b => b.onclick = () => {
+  modeDash = b.dataset.m;
+  document.querySelectorAll('.mode').forEach(x => x.classList.toggle('aktif', x === b));
+  $('dTgl').hidden = modeDash === 'bulan'; $('dBln').hidden = modeDash !== 'bulan';
+  jalan(() => buka('dash'));
+});
+$('dTgl').onchange = $('dBln').onchange = () => jalan(() => buka('dash'));
 if (sessionStorage.getItem('token')) jalan(() => buka('dash')); else tampilLogin();
 </script>
 </body>
